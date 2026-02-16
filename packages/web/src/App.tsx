@@ -6,6 +6,7 @@ import { POSITION_MANAGER_ABI, PERMIT2_ABI, ERC20_ABI, UNIVERSAL_ROUTER_ABI } fr
 import { buildInitializePoolParams } from './lib/pool';
 import { buildSingleHopSwap, buildMultiHopSwap } from './lib/swap';
 import { buildQuoteExactInputSingleArgs } from './lib/quoting';
+import { buildAddLiquidityData } from './lib/liquidity';
 
 // Configuration
 const WRMB_ADDRESS = "0x6c8BDA2908Adb5d608Ad8eb8D98BbA12E8B1D2cd";
@@ -82,78 +83,32 @@ function App() {
     if (!address || !publicClient) return;
 
     try {
-      console.log("Preparing Add Liquidity...");
-      const poolKeyTuple = [token0, token1, FEE, TICK_SPACING, HOOKS];
+      console.log("Preparing Add Liquidity (via SDK)...");
 
       // User Budget: 120 WRMB (18 dec) and 20 USDC (6 dec)
-      // We must determine which amount corresponds to token0/token1
       const isToken0WRMB = token0.toLowerCase() === WRMB_ADDRESS.toLowerCase();
-
-      const amountWRMB = parseEther("120"); // 120 * 10^18
-      const amountUSDC = parseUnits("20", 6); // 20 * 10^6
-
+      const amountWRMB = parseEther("120");
+      const amountUSDC = parseUnits("20", 6);
       const amount0Max = isToken0WRMB ? amountWRMB : amountUSDC;
       const amount1Max = isToken0WRMB ? amountUSDC : amountWRMB;
-
-      // Estimate Liquidity:
-      // The previous value (10^7) resulted in dust amounts (~0.000001 USDC).
-      // To effectively deposit ~20 USDC, we need to scale up by ~20,000,000x.
-      // New Target Liquidity: Scaled down due to wide range (30k ticks vs 1.2k)
-      // Range increased 25x -> Liquidity must decrease ~25x to fit fixed token budget.
-      // 2e14 / 20 = 1e13.
       const liquidity = BigInt("10000000000000");
 
-      console.log("PoolKey:", poolKeyTuple);
-      console.log(`Amounts: T0: ${amount0Max}, T1: ${amount1Max}, L: ${liquidity}`);
-
-      // Debug: Explicitly log the values being encoded
-      const mintValues = [
-        token0,
-        token1,
-        FEE,
-        TICK_SPACING,
-        HOOKS,
-        280000, // tickLower (Aligned to 200)
-        310000, // tickUpper (Aligned to 200)
+      // Use SDK V4PositionPlanner to build encoded data
+      const unlockData = buildAddLiquidityData(
+        280000,  // tickLower (aligned to 200)
+        310000,  // tickUpper (aligned to 200)
         liquidity,
         amount0Max,
         amount1Max,
-        address,
-        "0x"
-      ];
-      console.log("Mint Values:", mintValues);
-
-      // Use a comma-separated list of types (NO outer parens) so it parses as a list of 12 arguments
-      const mintParams = encodeAbiParameters(
-        parseAbiParameters('address, address, uint24, int24, address, int24, int24, uint256, uint128, uint128, address, bytes'),
-        mintValues
-      );
-
-      console.log("MintParams built successfully:", mintParams);
-
-      const settleParams = encodeAbiParameters(
-        parseAbiParameters('address, address'),
-        [token0, token1]
-      );
-
-      const actions = encodePacked(['uint8', 'uint8'], [2, 13]);
-
-      // encodeAbiParameters for (bytes, bytes[]) 
-      // Note: parseAbiParameters('bytes, bytes[]') returns [bytes, bytes[]]
-      // args should be [actions, [mintParams, settleParams]]
-      const encodedInput = encodeAbiParameters(
-        parseAbiParameters('bytes, bytes[]'),
-        [actions, [mintParams, settleParams]]
+        address
       );
 
       const args = [
-        encodedInput,
-        BigInt(Math.floor(Date.now() / 1000) + 600) // Deadline
+        unlockData,
+        BigInt(Math.floor(Date.now() / 1000) + 600)
       ];
 
-      console.log("Simulating modifyLiquidities...");
-
-      // Simulate first to catch specific revert reasons
+      console.log("Simulating modifyLiquidities (SDK)...");
       await publicClient.simulateContract({
         address: POSITION_MANAGER_ADDRESS,
         abi: POSITION_MANAGER_ABI,
@@ -161,7 +116,6 @@ function App() {
         account: address,
         args: args
       });
-
       console.log("Simulation passed. Sending transaction...");
 
       writeContract({
@@ -338,6 +292,20 @@ function App() {
                 className="flex-1 bg-gray-700 hover:bg-gray-600 text-white py-2 px-4 rounded-lg text-xs"
               >
                 Permit2 → Router (WRMB)
+              </button>
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                onClick={() => writeContract({
+                  address: PERMIT2_ADDRESS,
+                  abi: PERMIT2_ABI,
+                  functionName: 'approve',
+                  args: [WRMB_ADDRESS, POSITION_MANAGER_ADDRESS, BigInt(2) ** BigInt(159), 2000000000]
+                })}
+                className="flex-1 bg-gray-700 hover:bg-gray-600 text-white py-2 px-4 rounded-lg text-xs"
+              >
+                Permit2 → PM (WRMB)
               </button>
             </div>
 
