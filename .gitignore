@@ -30,3 +30,11 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
+
+
+.env
+packages/contracts/out/
+packages/contracts/cache/
+
+
+history/
