@@ -4,11 +4,7 @@ import { useWriteContract, useWaitForTransactionReceipt, usePublicClient, useCon
 import { parseEther, encodeAbiParameters, parseAbiParameters, encodePacked, parseUnits } from 'viem';
 import { POSITION_MANAGER_ABI, PERMIT2_ABI, ERC20_ABI, UNIVERSAL_ROUTER_ABI } from './abis';
 import { buildInitializePoolParams } from './lib/pool';
-import {
-  WRMB_ADDRESS as SDK_WRMB_ADDRESS,
-  USDC_ADDRESS as SDK_USDC_ADDRESS,
-  POSITION_MANAGER_ADDRESS as SDK_PM_ADDRESS,
-} from './lib/constants';
+import { buildSingleHopSwap, buildMultiHopSwap } from './lib/swap';
 
 // Configuration
 const WRMB_ADDRESS = "0x6c8BDA2908Adb5d608Ad8eb8D98BbA12E8B1D2cd";
@@ -182,134 +178,22 @@ function App() {
     if (!address || !publicClient) return;
 
     try {
-      console.log("Preparing Swap...");
+      console.log("Preparing Swap (via SDK)...");
       const amountIn = parseEther(swapAmount);
-      const amountOutMin = BigInt(0);
 
       let commands: `0x${string}`;
       let inputs: readonly `0x${string}`[];
 
       if (targetToken.toLowerCase() === USDC_ADDRESS.toLowerCase()) {
-        // SINGLE HOP: WRMB -> USDC
-        console.log("Mode: SINGLE HOP");
-        const zeroForOne = WRMB_ADDRESS.toLowerCase() < USDC_ADDRESS.toLowerCase();
-
-        // Correct Param Structure: [ [PoolKey], zeroForOne, amountIn, amountOutMin, hookData ]
-        const exactInputSingleParams = [
-          [token0, token1, FEE, TICK_SPACING, HOOKS], // Nested PoolKey Tuple
-          zeroForOne,
-          amountIn,
-          amountOutMin,
-          "0x" // hookData
-        ];
-
-        const params = [
-          // 1. Swap Params
-          encodeAbiParameters(
-            parseAbiParameters('((address, address, uint24, int24, address), bool, uint128, uint128, bytes)'),
-            [exactInputSingleParams]
-          ),
-          // 2. SETTLE_ALL Input
-          encodeAbiParameters(parseAbiParameters('address, uint256'), [WRMB_ADDRESS, amountIn]),
-          // 3. TAKE_ALL Output
-          encodeAbiParameters(parseAbiParameters('address, uint256'), [USDC_ADDRESS, amountOutMin])
-        ];
-
-        const actions = encodePacked(['uint8', 'uint8', 'uint8'], [6, 12, 15]); // SWAP, SETTLE_ALL, TAKE_ALL
-
-        const v4SwapInput = encodeAbiParameters(
-          parseAbiParameters('bytes, bytes[]'),
-          [actions, params]
-        );
-
-        commands = encodePacked(['uint8'], [0x10]); // V4_SWAP
-        inputs = [v4SwapInput];
-
+        console.log("Mode: SINGLE HOP (SDK)");
+        ({ commands, inputs } = buildSingleHopSwap(amountIn));
       } else {
-        // MULTI HOP: WRMB -> USDC -> TARGET
-        console.log("Mode: MULTI HOP");
-        console.log("Target Token:", targetToken);
+        console.log("Mode: MULTI HOP (SDK)");
         if (!targetToken) {
           alert("Target Token invalid");
           return;
         }
-
-        // Determine Output Logic (ETH vs Token)
-        const isNativeETH = targetToken === ETH_ADDRESS;
-        const actualTargetToken = isNativeETH ? WETH_ADDRESS : targetToken;
-        console.log(`Routing: WRMB -> USDC -> ${isNativeETH ? 'WETH -> ETH' : actualTargetToken}`);
-
-        // Path: [ {USDC, 1%...}, {Target, 0.3%...} ]
-        // PathKey Struct: (intermediateCurrency, fee, tickSpacing, hooks, hookData)
-        // Path: Array of Objects matching the schema components
-        const path = [
-          { intermediateCurrency: USDC_ADDRESS, fee: FEE, tickSpacing: TICK_SPACING, hooks: HOOKS, hookData: "0x" },
-          { intermediateCurrency: actualTargetToken, fee: FEE_HOP_2, tickSpacing: TICK_SPACING_HOP_2, hooks: HOOKS, hookData: "0x" }
-        ];
-        console.log("Path:", path);
-
-        const exactInputParams = {
-          currencyIn: WRMB_ADDRESS,
-          path: path,
-          amountIn: amountIn,
-          amountOutMinimum: amountOutMin
-        };
-
-        const exactInputParamsSchema = {
-          components: [
-            { name: 'currencyIn', type: 'address' },
-            {
-              name: 'path', type: 'tuple[]', components: [
-                { name: 'intermediateCurrency', type: 'address' },
-                { name: 'fee', type: 'uint24' },
-                { name: 'tickSpacing', type: 'int24' },
-                { name: 'hooks', type: 'address' },
-                { name: 'hookData', type: 'bytes' }
-              ]
-            },
-            { name: 'amountIn', type: 'uint128' },
-            { name: 'amountOutMinimum', type: 'uint128' }
-          ],
-          name: 'params',
-          type: 'tuple'
-        } as const;
-
-        const params = [
-          // 1. Swap Params (Nested Tuple for Pointer Encoding)
-          encodeAbiParameters(
-            [exactInputParamsSchema],
-            [exactInputParams]
-          ),
-          // 2. SETTLE_ALL Input (WRMB)
-          encodeAbiParameters(parseAbiParameters('address, uint256'), [WRMB_ADDRESS, amountIn]),
-          // 3. TAKE_ALL Output (Target)
-          encodeAbiParameters(parseAbiParameters('address, uint256'), [actualTargetToken, amountOutMin])
-        ];
-
-        const actions = encodePacked(['uint8', 'uint8', 'uint8'], [7, 12, 15]); // SWAP_EXACT_IN (7), SETTLE_ALL, TAKE_ALL
-
-        const v4SwapInput = encodeAbiParameters(
-          parseAbiParameters('bytes, bytes[]'),
-          [actions, params]
-        );
-
-        if (isNativeETH) {
-          console.log("Appending UNWRAP_WETH command...");
-          commands = encodePacked(['uint8', 'uint8'], [0x10, 0x0b]);
-          const unwrapInput = encodeAbiParameters(
-            parseAbiParameters('address, uint256'),
-            [address, amountOutMin]
-          );
-          inputs = [v4SwapInput, unwrapInput];
-        } else {
-          console.log("Appending SWEEP command...");
-          commands = encodePacked(['uint8', 'uint8'], [0x10, 0x04]);
-          const sweepInput = encodeAbiParameters(
-            parseAbiParameters('address, address, uint256'),
-            [actualTargetToken, address, amountOutMin]
-          );
-          inputs = [v4SwapInput, sweepInput];
-        }
+        ({ commands, inputs } = buildMultiHopSwap(amountIn, targetToken, address));
       }
 
       const args = [
