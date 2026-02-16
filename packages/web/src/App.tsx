@@ -1,34 +1,17 @@
 import { ConnectButton } from '@rainbow-me/rainbowkit';
 import { useState } from 'react';
 import { useWriteContract, useWaitForTransactionReceipt, usePublicClient, useConnection } from 'wagmi';
-import { parseEther, encodeAbiParameters, parseAbiParameters, encodePacked, parseUnits } from 'viem';
+import { parseEther, parseUnits } from 'viem';
 import { POSITION_MANAGER_ABI, PERMIT2_ABI, ERC20_ABI, UNIVERSAL_ROUTER_ABI } from './abis';
 import { buildInitializePoolParams } from './lib/pool';
 import { buildSingleHopSwap, buildMultiHopSwap } from './lib/swap';
 import { buildQuoteExactInputSingleArgs } from './lib/quoting';
 import { buildAddLiquidityData } from './lib/liquidity';
-
-// Configuration
-const WRMB_ADDRESS = "0x6c8BDA2908Adb5d608Ad8eb8D98BbA12E8B1D2cd";
-// Sepolia Universal Router
-const UNIVERSAL_ROUTER_ADDRESS = "0x3A9D48AB9751398BbFa63ad67599Bb04e4BdF98b";
-const PERMIT2_ADDRESS = "0x000000000022D473030F116dDEE9F6B43aC78BA3";
-
-// Official Sepolia USDC (Circle)
-const USDC_ADDRESS = "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238";
-
-// Position Manager
-const POSITION_MANAGER_ADDRESS = "0x429ba70129df741B2Ca2a85BC3A2a3328e5c09b4";
-
-// Pool Key Constants
-const FEE = 10000; // Hop 1: WRMB/USDC (Our Pool) -> 1%
-const FEE_HOP_2 = 3000; // Hop 2: USDC/WETH (Public Pool) -> 0.3%
-const TICK_SPACING = 200; // For 1% pool
-const TICK_SPACING_HOP_2 = 60; // For 0.3% pool
-const HOOKS = "0x0000000000000000000000000000000000000000";
-
-const WETH_ADDRESS = '0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14';
-const ETH_ADDRESS = '0x0000000000000000000000000000000000000000'; // V4 uses address(0) for Native ETH
+import {
+  WRMB_ADDRESS, USDC_ADDRESS, WETH_ADDRESS, ETH_ADDRESS,
+  POSITION_MANAGER_ADDRESS, UNIVERSAL_ROUTER_ADDRESS, PERMIT2_ADDRESS,
+  FEE, TICK_SPACING, HOOKS
+} from './lib/constants';
 
 const TOKENS = [
   { symbol: 'USDC', name: 'Official USDC', address: USDC_ADDRESS },
@@ -75,9 +58,6 @@ function App() {
     });
   };
 
-  // Removed handleMintUSDC as we are using Official USDC (External Faucet Required)
-
-  // ... (existing imports/constants)
 
   const handleAddLiquidity = async () => {
     if (!address || !publicClient) return;
