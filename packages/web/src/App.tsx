@@ -5,6 +5,7 @@ import { parseEther, encodeAbiParameters, parseAbiParameters, encodePacked, pars
 import { POSITION_MANAGER_ABI, PERMIT2_ABI, ERC20_ABI, UNIVERSAL_ROUTER_ABI } from './abis';
 import { buildInitializePoolParams } from './lib/pool';
 import { buildSingleHopSwap, buildMultiHopSwap } from './lib/swap';
+import { buildQuoteExactInputSingleArgs } from './lib/quoting';
 
 // Configuration
 const WRMB_ADDRESS = "0x6c8BDA2908Adb5d608Ad8eb8D98BbA12E8B1D2cd";
@@ -44,6 +45,8 @@ function App() {
   const [swapAmount, setSwapAmount] = useState('1');
   const [targetToken, setTargetToken] = useState(USDC_ADDRESS);
   const [isCustomToken, setIsCustomToken] = useState(false);
+  const [quoteResult, setQuoteResult] = useState<string | null>(null);
+  const [isQuoting, setIsQuoting] = useState(false);
 
   // Helper to sort tokens for PoolKey
   const [token0, token1] = WRMB_ADDRESS.toLowerCase() < USDC_ADDRESS.toLowerCase()
@@ -171,6 +174,33 @@ function App() {
       console.error("Add Liquidity Failed:", e);
       const msg = e.shortMessage || e.message || "Unknown error";
       alert(`Transaction Failed: ${msg}`);
+    }
+  };
+
+  const handleQuote = async () => {
+    if (!publicClient) return;
+    try {
+      setIsQuoting(true);
+      setQuoteResult(null);
+      const amountIn = parseEther(swapAmount);
+      console.log("Quoting WRMB → USDC...", amountIn.toString());
+
+      const quoteArgs = buildQuoteExactInputSingleArgs(amountIn);
+
+      const result = await publicClient.simulateContract({
+        ...quoteArgs,
+        account: address,
+      });
+
+      const [amountOut] = result.result as [bigint, bigint];
+      const formatted = (Number(amountOut) / 1e6).toFixed(6);
+      setQuoteResult(`≈ ${formatted} USDC`);
+      console.log("Quote result:", formatted, "USDC");
+    } catch (e: any) {
+      console.error("Quote Error:", e);
+      setQuoteResult("Quote failed");
+    } finally {
+      setIsQuoting(false);
     }
   };
 
@@ -400,6 +430,21 @@ function App() {
                 />
               )}
             </div>
+
+            {targetToken.toLowerCase() === USDC_ADDRESS.toLowerCase() && (
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={handleQuote}
+                  disabled={isQuoting}
+                  className="flex-1 bg-gray-700 hover:bg-gray-600 text-white py-2 px-4 rounded-lg text-sm transition-colors disabled:opacity-50"
+                >
+                  {isQuoting ? 'Quoting...' : 'Get Quote'}
+                </button>
+                {quoteResult && (
+                  <span className="text-sm text-green-400 font-mono">{quoteResult}</span>
+                )}
+              </div>
+            )}
 
             <button
               onClick={handleSwap}
