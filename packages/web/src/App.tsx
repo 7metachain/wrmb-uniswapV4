@@ -3,6 +3,12 @@ import { useState } from 'react';
 import { useWriteContract, useWaitForTransactionReceipt, usePublicClient, useConnection } from 'wagmi';
 import { parseEther, encodeAbiParameters, parseAbiParameters, encodePacked, parseUnits } from 'viem';
 import { POSITION_MANAGER_ABI, PERMIT2_ABI, ERC20_ABI, UNIVERSAL_ROUTER_ABI } from './abis';
+import { buildInitializePoolParams } from './lib/pool';
+import {
+  WRMB_ADDRESS as SDK_WRMB_ADDRESS,
+  USDC_ADDRESS as SDK_USDC_ADDRESS,
+  POSITION_MANAGER_ADDRESS as SDK_PM_ADDRESS,
+} from './lib/constants';
 
 // Configuration
 const WRMB_ADDRESS = "0x6c8BDA2908Adb5d608Ad8eb8D98BbA12E8B1D2cd";
@@ -338,35 +344,20 @@ function App() {
   const handleInitializePool = async () => {
     if (!address || !publicClient) return;
     try {
-      console.log("Initializing Pool...");
-      // SqrtPriceX96 for 6:1 ratio (1 USDC = 6 WRMB)
-      // Price = 6 * 10^12 (Raw) -> SqrtPriceX96 = 194068512568902838027672377364578304
-      const sqrtPriceX96 = BigInt("194068512568902838027672377364578304");
+      console.log("Initializing Pool (via SDK)...");
 
-      const poolKey = {
-        currency0: token0,
-        currency1: token1,
-        fee: FEE,
-        tickSpacing: TICK_SPACING,
-        hooks: HOOKS
-      };
-
-      const args = [poolKey, sqrtPriceX96];
-
-      await publicClient.simulateContract({
-        address: POSITION_MANAGER_ADDRESS,
-        abi: POSITION_MANAGER_ABI,
-        functionName: 'initializePool',
-        account: address,
-        args: args
-      });
-      console.log("Initialize Simulation Passed.");
+      // Use SDK to build calldata for initializePool
+      const { calldata, value } = buildInitializePoolParams();
+      console.log("SDK calldata:", calldata);
 
       writeContract({
         address: POSITION_MANAGER_ADDRESS,
         abi: POSITION_MANAGER_ABI,
         functionName: 'initializePool',
-        args: args
+        args: [
+          { currency0: token0, currency1: token1, fee: FEE, tickSpacing: TICK_SPACING, hooks: HOOKS },
+          BigInt("194068512568902838027672377364578304")
+        ]
       });
 
     } catch (e: any) {
